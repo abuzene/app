@@ -128,6 +128,28 @@ ships, and the decisions already taken, so they are not re-litigated.
   The pasted points are held in a Move area box to drag into place; one
   undo step. Equipment boxes, circles and weld numbers are not copied.
 
+- **From a hand sketch** (his ask, 2026-12-28: "a place to upload a hand
+  drawing as a picture, then with a button turn it into a drawing in the
+  app"; first done by hand on his CHAM sheet, the skill
+  `.claude/skills/hand-sketch`): Command tab, section at the top
+  (`sketchSection` in panels.ts): `[data-f="sketch-file"]` photo (made
+  ≤1568 px JPEG, `sketchImage`), `[data-f="claude-key"]` his Claude API key
+  (localStorage `iso-draw.claude.key`, this device only, charged to his
+  account; a 401 clears it), an optional hint `[data-f="sketch-hint"]`,
+  **Draw it** `[data-a="sketch-draw"]` → `drawFromSketch` in main.ts →
+  `readSketch` in `src/model/sketch.ts`: `@anthropic-ai/sdk` in the browser
+  (`dangerouslyAllowBrowser`), `claude-opus-5-6`, effort high, fallbacks
+  "default", structured output (`SketchReading`: commands, project,
+  lineNumber, weldCode, notes, stockWelds, assumptions). The reading rules
+  are `SKETCH_PROMPT` (keep in step with the skill). The result goes on a
+  new sheet (`startFreshSheet`, as New) through `applySketch`: the commands
+  (`+SUP 500 H=2620` carries a support's detail; `END FLG` right after
+  ORIGIN flanges the first end), not to scale, title block, notes, Weld
+  every 6 m with a hand dimension over the run it cut, then Tidy; the
+  commands stay in the box to correct and Apply, the guesses are listed
+  under the photo. The SDK doubles the app file (~1 MB). The smoke stands
+  in for api.anthropic.com with `page.route`.
+
 ## Before every push
 
 - `npm run app`, then `npm run smoke` (Playwright, ~5 min, ~236 checks). Run
@@ -1697,7 +1719,7 @@ can land on a weld tag or on a handle a redraw replaced.
 - Own domain for the app (CNAME on GitHub Pages) or hosting on Hostinger.
 - Sending drawings by email (n8n); Drive is done.
 - Slopes/skewed runs are not supported; runs are orthogonal.
-- Selling it: no runtime dependencies (vanilla TS, MIT-style dev tools
-  only), the PLATINUM logo is his company's; per-user Drive needs the
+- Selling it: one runtime dependency, `@anthropic-ai/sdk` (MIT, the
+  sketch reader; otherwise vanilla TS, MIT-style dev tools only), the PLATINUM logo is his company's; per-user Drive needs the
   OAuth consent screen published (drive.file is non-sensitive, no
   verification), a domain, and some way to hand out the client ID.

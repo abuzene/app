@@ -6389,6 +6389,69 @@ await page.waitForTimeout(200);
   await page.waitForTimeout(150);
 }
 
+// A hand sketch read into a drawing (his ask, 2026-12-28): the photo goes to
+// Claude, the route comes back in the Command tab's language and is drawn
+// on a new sheet. Claude is stood in for here.
+{
+  const reading = {
+    commands: '6"\nSTD\nORIGIN 0 0 0\nEND FLG\nS 900\nW 750\nU 1080\nN 8000\n+SUP 500 H=2620\n+SUP 3500 H=2555\nD 1205\nE 840\n+SUP H=1000\nEND FLG',
+    project: 'Cham', lineNumber: '6" CHAM', weldCode: 'cham',
+    notes: ['FW = FIELD WELD: CHAM 6.5 AND CHAM 6.11', 'riser 1080 + 10 mm field allowance'],
+    stockWelds: true,
+    assumptions: ['Schedule taken as STD: none written.', 'Support 3 put in the middle of the 840.'],
+  };
+  let sent = null;
+  await page.route('https://api.anthropic.com/**', async (route) => {
+    sent = { url: route.request().url(), headers: await route.request().allHeaders(), body: JSON.parse(route.request().postData() || '{}') };
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        id: 'msg_test', type: 'message', role: 'assistant', model: 'claude-opus-5-6',
+        content: [{ type: 'text', text: JSON.stringify(reading) }],
+        stop_reason: 'end_turn', stop_sequence: null, usage: { input_tokens: 10, output_tokens: 10 },
+      }),
+    });
+  });
+  await startNewDrawing();
+  await page.click('#tabs button:has-text("Command")');
+  await page.waitForTimeout(200);
+  check('the Command tab offers a photo of a hand sketch', await page.locator('#tab-body [data-f="sketch-file"]').count(), (v) => v === 1, '1');
+  check('Draw it waits for a photo', await page.locator('#tab-body [data-a="sketch-draw"]').isDisabled(), (v) => v === true, 'disabled');
+  const photo = await page.screenshot({ clip: { x: 0, y: 0, width: 400, height: 300 } });
+  await page.setInputFiles('#tab-body [data-f="sketch-file"]', { name: 'sketch.png', mimeType: 'image/png', buffer: photo });
+  await page.waitForSelector('#tab-body img.sketch-thumb', { timeout: 4000 });
+  check('the photo is shown', await page.locator('#tab-body img.sketch-thumb').count(), (v) => v === 1, '1');
+  await page.fill('#tab-body [data-f="claude-key"]', 'sk-ant-test');
+  await page.dispatchEvent('#tab-body [data-f="claude-key"]', 'change');
+  await page.waitForTimeout(150);
+  await page.click('#tab-body [data-a="sketch-draw"]');
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('iso-draw.drawing.v1') ?? '{"runs":[]}').runs.length >= 6, null, { timeout: 15000 });
+  await page.waitForTimeout(800);
+  check('the key goes with the request', sent?.headers['authorization'] ?? sent?.headers['x-api-key'], (v) => /sk-ant-test$/.test(v ?? ''), 'sk-ant-test');
+  check('the sketch is read by Opus 5.6 with fallbacks', `${sent?.body.model} ${sent?.body.fallbacks}`, (v) => v === 'claude-opus-5-6 default', 'claude-opus-5-6 default');
+  check('the photo goes as a JPEG image', sent?.body.messages?.[0]?.content?.[0]?.source?.media_type, (v) => v === 'image/jpeg', 'image/jpeg');
+  const dsk = await drawingNow();
+  const ends = dsk.nodes.filter((n) => n.terminal?.kind === 'FLG_WN').length;
+  check('both ends of the sketch get their WN flange', ends, (v) => v === 2, '2');
+  const sups = dsk.runs.flatMap((r) => r.inline).filter((c) => c.kind === 'SUPPORT').map((c) => c.note);
+  check('the supports carry their heights', sups.join(','), (v) => v === 'H=2620,H=2555,H=1000', 'H=2620,H=2555,H=1000');
+  check('a weld every 6 m cut the 8000, which keeps its length by hand', `${dsk.runs.length} ${dsk.measures?.length}`, (v) => v === '7 1', '7 runs, 1 measure');
+  check('the title block and notes come from the sketch', `${dsk.meta.project}|${dsk.meta.weldCode}|${dsk.meta.notes}`, (v) => v === 'CHAM|CHAM|FW = FIELD WELD: CHAM 6.5 AND CHAM 6.11\nRISER 1080 + 10 MM FIELD ALLOWANCE', 'CHAM, CHAM, notes in capitals');
+  check('the toolbar takes the sketch\'s size', await page.inputValue('#dn'), (v) => v === 'DN150', 'DN150');
+  check('drawn not to scale', dsk.options.schematic, (v) => v === true, 'true');
+  await page.click('#tabs button:has-text("Welds")');
+  await page.waitForTimeout(250);
+  const skWelds = await page.locator('#tab-body table tbody tr input').evaluateAll((els) => els.map((e) => e.value));
+  check('the welds are numbered as on the sketch', `${skWelds[0]}…${skWelds[skWelds.length - 1]} (${skWelds.length})`, (v) => v === 'CHAM 6.1…CHAM 6.13 (13)', 'CHAM 6.1…CHAM 6.13 (13)');
+  await page.click('#tabs button:has-text("Command")');
+  await page.waitForTimeout(200);
+  check('the route read is left to correct', (await page.inputValue('#command-text')).startsWith('6"\nSTD\nORIGIN'), (v) => v === true, 'the commands');
+  check('what was guessed is listed', await page.locator('#tab-body .sketch-guesses li').count(), (v) => v === 2, '2');
+  await page.unroute('https://api.anthropic.com/**');
+  await page.evaluate(() => localStorage.removeItem('iso-draw.claude.key'));
+}
+
 // A reducer put along a pipe over a support: the support goes to the pipe
 // beside it, not inside the reducer (it was left there on the same sheet).
 {

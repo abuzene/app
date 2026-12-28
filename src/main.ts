@@ -6,6 +6,7 @@ import { reducerPreview } from './ui/reducer-preview';
 import { tidyLayout, type LayoutSpecs } from './render/tidy';
 import { COMPONENT_LABEL, carryPieceShift, shiftBefore, isValve, analyse, chainStops, dimensionStops, drawnLength, drawnStations, runDrawnFloor, trueAtShare, type DrawnStations, isMark, isReducer, itemAtEnd, itemHalf, runGroupIds, emptyDrawing, oletLegs, oletMarks, pipeStretchAt, type PipeStretchPart, uid } from './model/drawing';
 import { copyArea, loadClip, pasteClip, saveClip, type PasteResult } from './model/clipboard';
+import { CLAUDE_KEY, applySketch, readSketch, sketchImage } from './model/sketch';
 import { isRemoved, loadLibrary, makeRoomAfter, markRemoved, mendFromPutBack, takeFromBin, retargetFrom, projectsOf, removeDrawing, renumberProject, renumberSheets, sheetNumber, upsertDrawing, worthKeeping } from './model/library';
 import { allowFolder, chooseFolder, folderStatus, forgetFolder, restoreFolder, syncFolder } from './model/folder';
 import { beginDriveSignIn, driveSignOut, driveStatus, finishDriveSignIn, setDriveClientId, syncDrive } from './model/drive';
@@ -92,6 +93,13 @@ let toast: { message: string; until: number } | null = null;
 let lastRemoved: { id: string; until: number } | null = null;
 /** The box being drawn is for Copy area, not Move area. */
 let areaForCopy = false;
+/** The hand sketch picked in the Command tab, and how reading it went. */
+const sketch: { image: { data: string; url: string } | null; busy: boolean; assumptions: string[]; message: string } = {
+  image: null,
+  busy: false,
+  assumptions: [],
+  message: '',
+};
 
 function snapshot(): string {
   return JSON.stringify(state.drawing);
@@ -252,6 +260,34 @@ const host: Host = {
         ? `${result.applied} applied, ${result.errors.length} could not be read`
         : `${result.applied} command${result.applied === 1 ? '' : 's'} applied`,
     );
+  },
+  sketchState() {
+    return {
+      image: sketch.image?.url ?? null,
+      busy: sketch.busy,
+      hasKey: !!localStorage.getItem(CLAUDE_KEY),
+      assumptions: sketch.assumptions,
+      message: sketch.message,
+    };
+  },
+  setSketchImage(file) {
+    void sketchImage(file)
+      .then((img) => {
+        sketch.image = img;
+        sketch.message = '';
+        sketch.assumptions = [];
+        render();
+      })
+      .catch(() => host.notify('That picture could not be opened. Take the photo again as a JPEG.'));
+  },
+  setClaudeKey(key) {
+    const clean = key.trim();
+    if (clean) localStorage.setItem(CLAUDE_KEY, clean);
+    else localStorage.removeItem(CLAUDE_KEY);
+    render();
+  },
+  drawFromSketch(hint) {
+    void drawFromSketch(hint);
   },
   download(filename, content, mime) {
     const blob = new Blob([content], { type: `${mime};charset=utf-8` });
@@ -2622,6 +2658,66 @@ function replaceDrawing(next: Drawing): void {
   autoCouplings(state.drawing);
 }
 
+
+/**
+ * Reads the sketch with Claude and draws it on a new sheet: the route
+ * through the Command tab's language (left in the box to correct and apply
+ * again), the title block and notes, a weld every 6 m where the sketch has
+ * one, then Tidy. What was guessed is listed under the photo.
+ */
+async function drawFromSketch(hint: string): Promise<void> {
+  if (!sketch.image || sketch.busy) return;
+  const key = localStorage.getItem(CLAUDE_KEY);
+  if (!key) {
+    host.notify('Paste a Claude API key first (console.anthropic.com → API keys).');
+    return;
+  }
+  if (state.drawing.runs.length > 0) {
+    const ok = await confirmDialog(
+      'Draw the sketch on a new sheet',
+      'The sheet on screen is kept in Projects; the sketch is drawn on a new one.',
+      'Draw it',
+    );
+    if (!ok) return;
+  }
+  sketch.busy = true;
+  sketch.message = 'Reading the sketch — this takes a minute or two.';
+  sketch.assumptions = [];
+  render();
+  try {
+    const reading = await readSketch(key, sketch.image.data, hint);
+    startFreshSheet();
+    const { errors, dn, schedule } = applySketch(state.drawing, reading, state.currentDn, state.currentSchedule);
+    state.currentDn = dn;
+    state.currentSchedule = schedule;
+    refreshSizeSelects();
+    state.commandText = reading.commands;
+    state.commandErrors = errors;
+    state.commandState = initialCommandState(state.currentDn, state.currentSchedule);
+    sketch.assumptions = reading.assumptions;
+    sketch.message = errors.length
+      ? `Drawn, but ${errors.length} line${errors.length === 1 ? '' : 's'} of the route could not be read — see below.`
+      : `Drawn: ${state.drawing.runs.length} runs. Check it against the sketch.`;
+    recompute();
+    persist();
+    if (state.drawing.runs.length > 0) tidyDrawing();
+    render();
+    fitView();
+  } catch (err) {
+    const status = (err as { status?: number }).status;
+    sketch.message =
+      status === 401
+        ? 'The Claude API key was refused. Check it and paste it again.'
+        : status === 429 || status === 529
+          ? 'Claude is busy right now. Try again in a minute.'
+          : `The sketch could not be read: ${(err as Error).message}`;
+    if (status === 401) localStorage.removeItem(CLAUDE_KEY);
+  } finally {
+    sketch.busy = false;
+    render();
+  }
+}
+
 $('new').addEventListener('click', async () => {
   if (state.drawing.runs.length > 0) {
     const ok = await confirmDialog(
@@ -2631,12 +2727,17 @@ $('new').addEventListener('click', async () => {
     );
     if (!ok) return;
   }
+  startFreshSheet();
+});
+
+/**
+ * A new sheet on the same job: the route goes, but the company mark, the
+ * project and the way the pipe is specified carry over, because retyping
+ * them for every isometric is the opposite of useful. One undo step.
+ */
+function startFreshSheet(): void {
   undoStack.push(snapshot());
   redoStack.length = 0;
-
-  // A new sheet on the same job: the route goes, but the company mark, the
-  // project and the way the pipe is specified carry over, because retyping
-  // them for every isometric is the opposite of useful.
   keepNow();
   const fresh = emptyDrawing();
   fresh.id = uid('d');
@@ -2661,7 +2762,7 @@ $('new').addEventListener('click', async () => {
   persist();
   render();
   fitView();
-});
+}
 
 // Save: into the Drive folder once Drive is set up, so the other device
 // has it; a file on this device only where Drive is not in use.

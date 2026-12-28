@@ -45,6 +45,11 @@ export interface Host {
   select(selection: Selection): void;
   setTab(tab: TabId): void;
   applyCommands(text: string): void;
+  /** A hand sketch to read into a drawing: the photo picked, the key, how it went. */
+  sketchState(): { image: string | null; busy: boolean; hasKey: boolean; assumptions: string[]; message: string };
+  setSketchImage(file: File): void;
+  setClaudeKey(key: string): void;
+  drawFromSketch(hint: string): void;
   download(filename: string, content: string, mime: string): void;
   /** Puts text on the clipboard, falling back to showing it for manual copying. */
   copy(label: string, content: string): void;

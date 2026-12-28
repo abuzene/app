@@ -504,9 +504,36 @@ function routeTab(host: Host): string {
 
 /* ---------------------------------------------------------------- command */
 
+function sketchSection(host: Host): string {
+  const sk = host.sketchState();
+  return `
+<div class="section sketch">
+  <h3>From a hand sketch</h3>
+  <p class="empty-note">Photograph the sketch on the isometric sheet, then Draw it: Claude reads it into a new sheet (the one on screen is kept in Projects), and writes the route below, to put right and apply again.</p>
+  <div class="btn-row">
+    <label class="btn-line${sk.image ? '' : ' solid'}">${sk.image ? 'Another photo' : 'Photo of the sketch'}<input type="file" accept="image/*" data-f="sketch-file" hidden /></label>
+    <button class="btn-line${sk.image ? ' solid' : ''}" data-a="sketch-draw"${!sk.image || sk.busy ? ' disabled' : ''}>${sk.busy ? 'Reading the sketch…' : 'Draw it'}</button>
+  </div>
+  ${sk.image ? `<img class="sketch-thumb" src="${sk.image}" alt="The sketch" />` : ''}
+  ${sk.image ? `<input type="text" data-f="sketch-hint" placeholder="Anything to tell it (e.g. the ends are WN flanges)" />` : ''}
+  ${
+    sk.hasKey
+      ? `<p class="empty-note">Claude API key kept on this device. <button class="btn-line" data-a="claude-key-change" type="button">Change</button></p>`
+      : `<div class="row"><label>Claude API key</label><input type="password" data-f="claude-key" placeholder="sk-ant-…" autocomplete="off" /></div>
+  <p class="empty-note">From console.anthropic.com (API keys). Kept on this device only; each sketch read is charged to that account.</p>`
+  }
+  ${sk.message ? `<p class="sketch-msg">${esc(sk.message)}</p>` : ''}
+  ${
+    sk.assumptions.length
+      ? `<p class="empty-note">Check these — they were guessed:</p><ul class="sketch-guesses">${sk.assumptions.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>`
+      : ''
+  }
+</div>`;
+}
+
 function commandTab(host: Host): string {
   const errors = host.state.commandErrors;
-  return `
+  return `${sketchSection(host)}
 <div class="section">
   <h3>Route by typing</h3>
   <textarea class="command" id="command-text" spellcheck="false" placeholder="DN80\nSTD\nN 1500\nUP 800\n+GATE\nE 2400\nEND FLG">${esc(host.state.commandText)}</textarea>
@@ -1608,6 +1635,21 @@ function wire(body: HTMLElement, host: Host): void {
       host.select(null);
     });
   }
+
+  // A hand sketch read into a drawing.
+  body.querySelector<HTMLInputElement>('[data-f="sketch-file"]')?.addEventListener('change', (e) => {
+    const file = (e.target as HTMLInputElement).files?.[0];
+    if (file) host.setSketchImage(file);
+  });
+  body.querySelector<HTMLInputElement>('[data-f="claude-key"]')?.addEventListener('change', (e) => {
+    host.setClaudeKey((e.target as HTMLInputElement).value);
+  });
+  body.querySelector('[data-a="claude-key-change"]')?.addEventListener('click', () => host.setClaudeKey(''));
+  body.querySelector('[data-a="sketch-draw"]')?.addEventListener('click', () => {
+    const key = body.querySelector<HTMLInputElement>('[data-f="claude-key"]');
+    if (key && key.value.trim()) host.setClaudeKey(key.value);
+    host.drawFromSketch(body.querySelector<HTMLInputElement>('[data-f="sketch-hint"]')?.value ?? '');
+  });
 
   // Commands.
   body.querySelector('[data-a="run-commands"]')?.addEventListener('click', () => {

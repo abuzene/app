@@ -126,9 +126,11 @@ N 1500          route 1500 mm north  (also S E W U/UP D/DOWN)
 +BALLAIR 50%    add an air actuated ball valve half way along it
 +FLG 200        add a weld neck flange 200 mm along the last run
 +RED            add a concentric reducer  (+ECC for eccentric)
++SUP 500 H=2620 a support 500 mm along the last run, its detail after
 MARK t1         remember this point as 't1'
 GOTO t1         continue routing from 't1' — creates a tee
-END FLG         terminate this end with a weld neck flange  (also CAP, BLIND, CONT)
+END FLG         terminate this end with a weld neck flange  (also CAP, BLIND, CONT;
+                right after ORIGIN it goes on the line's first end)
 LABEL N1        label the current point
 ORIGIN 0,0,0    set the start coordinates in mm
 # comment`;
@@ -233,10 +235,15 @@ export function runCommands(drawing: Drawing, text: string, state: CommandState)
       const run = drawing.runs.find((r) => r.id === next.lastRun);
       if (!run) return fail('The last run no longer exists.');
       let offset: number | undefined;
+      // A support may carry its detail after the offset ("+SUP 500 H=2620",
+      // or "+SUP H=1000" in the middle of the run): the text of its callout.
+      const isSupport = kind === 'SUPPORT' || kind === 'SUPPORT_L';
+      let detail = tokens.slice(2);
       if (tokens[1]) {
         const parsed = parseLength(tokens[1], runLength(drawing, run));
-        if (parsed === null) return fail(`Could not read the offset '${tokens[1]}'.`);
-        offset = parsed;
+        if (parsed === null && isSupport) detail = tokens.slice(1);
+        else if (parsed === null) return fail(`Could not read the offset '${tokens[1]}'.`);
+        else offset = parsed;
       }
       // A flange breaks the line: the run is cut there and bolted back
       // together, and the route carries on from the far half.
@@ -252,7 +259,8 @@ export function runCommands(drawing: Drawing, text: string, state: CommandState)
       // A spectacle blind bolts between flanges; everything else follows the
       // drawing's default end preparation.
       const ends = kind === 'SPECTACLE' ? 'FLG' : undefined;
-      addComponent(drawing, run.id, kind, offset, ends);
+      const comp = addComponent(drawing, run.id, kind, offset, ends);
+      if (comp && isSupport && detail.length > 0) comp.note = detail.join(' ').toUpperCase();
       applied += 1;
       return;
     }

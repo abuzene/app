@@ -597,3 +597,11 @@ table.support-material tr.total td { font-weight: 700; }
 #canvas .area-band { fill: rgba(11, 98, 214, 0.05); stroke: var(--accent); stroke-width: 1.5px; stroke-dasharray: 6 4; vector-effect: non-scaling-stroke; }
 #canvas .area-box { fill: rgba(11, 98, 214, 0.07); stroke: var(--accent); stroke-width: 1.5px; stroke-dasharray: 7 4; vector-effect: non-scaling-stroke; }
 #canvas .area-point { fill: var(--accent); }
+
+/* A hand sketch read into a drawing (Command tab). */
+.sketch label.btn-line { cursor: pointer; }
+.sketch-thumb { display: block; max-width: 100%; max-height: 220px; margin: 8px 0; border: 1px solid var(--line, #d0d4da); border-radius: 6px; object-fit: contain; background: #fff; }
+.sketch input[data-f="sketch-hint"] { width: 100%; box-sizing: border-box; margin-bottom: 6px; padding: 8px 10px; border: 1px solid var(--line, #d0d4da); border-radius: 6px; font: inherit; font-size: 14px; }
+.sketch-msg { font-size: 13px; margin: 6px 0; }
+.sketch-guesses { margin: 4px 0 0 18px; padding: 0; font-size: 12.5px; }
+.sketch-guesses li { margin-bottom: 3px; }
