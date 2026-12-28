@@ -32,7 +32,10 @@ const head = source
   .trim();
 
 const body = source.slice(source.indexOf('>', bodyOpen) + 1, bodyClose).trim();
-const out = `${head}\n${body}\n`;
+// The artifact server refuses a literal U+FFFD (the Anthropic SDK writes one
+// in a string, the replacement for a lone surrogate); in the script it is
+// written as its escape, which JavaScript reads as the same character.
+const out = `${head}\n${body}\n`.replaceAll('\uFFFD', '\\uFFFD');
 
 for (const [what, present] of [
   ['<title>', /<title>[^<]+<\/title>/i.test(out)],

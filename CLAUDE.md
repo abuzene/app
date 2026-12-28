@@ -147,7 +147,8 @@ ships, and the decisions already taken, so they are not re-litigated.
   ORIGIN flanges the first end), not to scale, title block, notes, Weld
   every 6 m with a hand dimension over the run it cut, then Tidy; the
   commands stay in the box to correct and Apply, the guesses are listed
-  under the photo. The SDK doubles the app file (~1 MB). The smoke stands
+  under the photo. The SDK doubles the app file (~1 MB) and carries a literal U+FFFD, which
+  the artifact server refuses: `scripts/artifact.mjs` writes it as `\uFFFD`. The smoke stands
   in for api.anthropic.com with `page.route`.
 
 ## Before every push
