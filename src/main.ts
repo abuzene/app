@@ -6,12 +6,12 @@ import { reducerPreview } from './ui/reducer-preview';
 import { tidyLayout, type LayoutSpecs } from './render/tidy';
 import { COMPONENT_LABEL, carryPieceShift, shiftBefore, isValve, analyse, chainStops, dimensionStops, drawnLength, drawnStations, runDrawnFloor, trueAtShare, type DrawnStations, isMark, isReducer, itemAtEnd, itemHalf, runGroupIds, emptyDrawing, oletLegs, oletMarks, pipeStretchAt, type PipeStretchPart, uid } from './model/drawing';
 import { copyArea, loadClip, pasteClip, saveClip, type PasteResult } from './model/clipboard';
-import { CLAUDE_KEY, applySketch, readSketch, sketchSource, type SketchSource } from './model/sketch';
+import { CLAUDE_KEY, applySketch, readSketch, sketchSource, type SketchReading, type SketchSource } from './model/sketch';
 import { isRemoved, loadLibrary, makeRoomAfter, markRemoved, mendFromPutBack, takeFromBin, retargetFrom, projectsOf, removeDrawing, renumberProject, renumberSheets, sheetNumber, upsertDrawing, worthKeeping } from './model/library';
 import { allowFolder, chooseFolder, folderStatus, forgetFolder, restoreFolder, syncFolder } from './model/folder';
 import { beginDriveSignIn, driveSignOut, driveStatus, finishDriveSignIn, setDriveClientId, syncDrive } from './model/drive';
 import { AXES, AXIS_VECTOR, add, axisFromScreenDelta, length3, lengthAlongAxis, scale3, sub } from './model/iso';
-import { initialCommandState, runCommands } from './model/commands';
+import { initialCommandState, runCommands, type CommandError } from './model/commands';
 import { applyAgainstFree, applyKeepingOthers, closePipeStretch, sheetCutSpot, splitSheet, mergeOlet, applyMeasureOnLine, moveNodes, replaceComponent, addMeasure, applyMeasureToOlet, autoCouplings, DASHED_NOTE, deleteRunGroup, measureTypeable, applyChainDimension, applyDimension, connectNodes, removeMeasure, deletePoint, ensureNode, isCouplingPoint, isPlainPoint, removeComponent, removeEquipment, removeFlangeJoint, removeOlet, route, runLength, setLineSize, setRunDashed, setRunDirect, startFromEquipment, straightenBranches, stretchRun, syncEquipment, uncoverPoints } from './model/edit';
 import { DN_LIST, schedulesFor, sizeLabel, sizeOf } from './model/pipe-data';
 import { northArrow, paperOf, renderDrawing, runOffsetAtPaper, symbolSizeFor } from './render/renderer';
@@ -2693,22 +2693,47 @@ async function drawFromSketch(hint: string): Promise<void> {
   sketch.assumptions = [];
   render();
   try {
-    const reading = await readSketch(key, sketch.image, hint);
-    startFreshSheet();
-    const { errors, dn, schedule } = applySketch(state.drawing, reading, state.currentDn, state.currentSchedule);
-    state.currentDn = dn;
-    state.currentSchedule = schedule;
+    const readings = await readSketch(key, sketch.image, hint);
+    keepNow();
+    const project =
+      readings.map((r) => r.project.trim().toUpperCase()).find(Boolean) ?? (state.drawing.meta.project ?? '').trim();
+    const before = project ? loadLibrary().filter((e) => (e.drawing.meta.project ?? '').trim() === project).length : 0;
+    const n = readings.length;
+    const drawn: { id: string; errors: CommandError[]; reading: SketchReading; dn: string; schedule: string }[] = [];
+    readings.forEach((reading, i) => {
+      startFreshSheet();
+      const { errors, dn, schedule } = applySketch(state.drawing, reading, state.currentDn, state.currentSchedule);
+      state.currentDn = dn;
+      state.currentSchedule = schedule;
+      if (project && !state.drawing.meta.project) state.drawing.meta.project = project;
+      if (n > 1 || before > 0) state.drawing.meta.sheet = `${before + i + 1} of ${before + n}`;
+      recompute();
+      persist();
+      if (state.drawing.runs.length > 0) tidyDrawing();
+      keepNow();
+      drawn.push({ id: state.drawing.id ?? '', errors, reading, dn, schedule });
+    });
+    if (project && (n > 1 || before > 0)) renumberKept(project);
+    if (n > 1 && drawn[0].id && drawn[0].id !== state.drawing.id) host.openFromLibrary(drawn[0].id);
+    const first = drawn[0];
+    state.currentDn = first.dn;
+    state.currentSchedule = first.schedule;
     refreshSizeSelects();
-    state.commandText = reading.commands;
-    state.commandErrors = errors;
+    state.commandText = first.reading.commands;
+    state.commandErrors = first.errors;
     state.commandState = initialCommandState(state.currentDn, state.currentSchedule);
-    sketch.assumptions = reading.assumptions;
-    sketch.message = errors.length
-      ? `Drawn, but ${errors.length} line${errors.length === 1 ? '' : 's'} of the route could not be read — see below.`
-      : `Drawn: ${state.drawing.runs.length} runs. Check it against the sketch.`;
+    sketch.assumptions = drawn.flatMap((d, i) =>
+      d.reading.assumptions.map((a) => (n > 1 ? `Sheet ${before + i + 1}: ${a}` : a)),
+    );
+    const unread = drawn.reduce((k, d) => k + d.errors.length, 0);
+    sketch.message =
+      (n > 1
+        ? `Drawn ${n} sheets${project ? ` of ${project}` : ''}: sheet ${before + 1} is on screen, the others are in Projects. `
+        : `Drawn: ${state.drawing.runs.length} runs. `) +
+      (unread
+        ? `${unread} line${unread === 1 ? '' : 's'} of the route could not be read — see below.`
+        : 'Check it against the sketch.');
     recompute();
-    persist();
-    if (state.drawing.runs.length > 0) tidyDrawing();
     render();
     fitView();
   } catch (err) {

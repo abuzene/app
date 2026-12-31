@@ -6400,17 +6400,28 @@ await page.waitForTimeout(200);
     stockWelds: true,
     assumptions: ['Schedule taken as STD: none written.', 'Support 3 put in the middle of the 840.'],
   };
+  // A scan of two sketches comes back as two sheets of one project.
+  const second = {
+    commands: '2"\nSTD\nORIGIN 0 0 0\nEND CONT\nE 1500\nN 600\nEND CAP',
+    project: 'Rama', lineNumber: '2" RAMA', weldCode: '', notes: [], stockWelds: false,
+    assumptions: ['The cap at the end read from a small mark.'],
+  };
   let sent = null;
   await page.route('https://api.anthropic.com/**', async (route) => {
     sent = { url: route.request().url(), headers: await route.request().allHeaders(), body: JSON.parse(route.request().postData() || '{}') };
+    const pdfAsked = sent.body.messages?.[0]?.content?.[0]?.type === 'document';
+    const answer = { sheets: pdfAsked ? [{ ...reading, project: 'Rama' }, second] : [reading] };
+    const ev = (type, data) => `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`;
     await route.fulfill({
       status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        id: 'msg_test', type: 'message', role: 'assistant', model: 'claude-opus-5-6',
-        content: [{ type: 'text', text: JSON.stringify(reading) }],
-        stop_reason: 'end_turn', stop_sequence: null, usage: { input_tokens: 10, output_tokens: 10 },
-      }),
+      contentType: 'text/event-stream',
+      body:
+        ev('message_start', { message: { id: 'msg_test', type: 'message', role: 'assistant', model: 'claude-opus-5-6', content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 1 } } }) +
+        ev('content_block_start', { index: 0, content_block: { type: 'text', text: '' } }) +
+        ev('content_block_delta', { index: 0, delta: { type: 'text_delta', text: JSON.stringify(answer) } }) +
+        ev('content_block_stop', { index: 0 }) +
+        ev('message_delta', { delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 10 } }) +
+        ev('message_stop', {}),
     });
   });
   await startNewDrawing();
@@ -6429,7 +6440,7 @@ await page.waitForTimeout(200);
   await page.waitForFunction(() => JSON.parse(localStorage.getItem('iso-draw.drawing.v1') ?? '{"runs":[]}').runs.length >= 6, null, { timeout: 15000 });
   await page.waitForTimeout(800);
   check('the key goes with the request', sent?.headers['authorization'] ?? sent?.headers['x-api-key'], (v) => /sk-ant-test$/.test(v ?? ''), 'sk-ant-test');
-  check('the sketch is read by Opus 5.6 with fallbacks', `${sent?.body.model} ${sent?.body.fallbacks}`, (v) => v === 'claude-opus-5-6 default', 'claude-opus-5-6 default');
+  check('the sketch is read by Opus 5.6 with fallbacks, streamed', `${sent?.body.model} ${sent?.body.fallbacks} ${sent?.body.stream}`, (v) => v === 'claude-opus-5-6 default true', 'claude-opus-5-6 default true');
   check('the photo goes as a JPEG image', sent?.body.messages?.[0]?.content?.[0]?.source?.media_type, (v) => v === 'image/jpeg', 'image/jpeg');
   const dsk = await drawingNow();
   const ends = dsk.nodes.filter((n) => n.terminal?.kind === 'FLG_WN').length;
@@ -6463,6 +6474,17 @@ await page.waitForTimeout(200);
   check('the PDF goes to Claude as a PDF document', `${sentDoc[0]?.type} ${sentDoc[0]?.source?.media_type} ${sentDoc[0]?.source?.data?.slice(0, 8)}`, (v) => v === 'document application/pdf JVBERi0x', 'document application/pdf %PDF');
   check('the hint goes with the PDF', sentDoc[1]?.text ?? '', (v) => /scanned sketch \(PDF\)[\s\S]*the ends are WN flanges/.test(v), 'scanned sketch (PDF) … hint');
   check('the scanned PDF is drawn too', (await drawingNow()).nodes.filter((n) => n.terminal?.kind === 'FLG_WN').length, (v) => v === 2, '2');
+  // Every sketch in the scan, a sheet each (his ask, same day: "what about the rest?").
+  const rama = await page.evaluate(() =>
+    JSON.parse(localStorage.getItem('iso-draw.library.v1') ?? '[]')
+      .filter((e) => e.drawing.meta.project === 'RAMA')
+      .map((e) => `${e.drawing.meta.sheet}:${e.drawing.runs.length}:${e.drawing.meta.lineNumber}`)
+      .sort(),
+  );
+  check('each sketch in the scan is a sheet of its own', rama.join(' | '), (v) => /^1 of 2:7:6" CHAM \| 2 of 2:2:2" RAMA$/.test(v), '1 of 2 (7 runs), 2 of 2 (2 runs)');
+  check('the first sheet is left on screen, at its size', `${(await drawingNow()).meta.sheet} ${await page.inputValue('#dn')}`, (v) => v === '1 of 2 DN150', '1 of 2 DN150');
+  check('the guesses say which sheet they are from', await page.locator('#tab-body .sketch-guesses li').allInnerTexts(), (v) => v.length === 3 && v[2].startsWith('Sheet 2:'), 'Sheet 1: …, Sheet 2: …');
+  check('it says how many sheets were drawn', await page.locator('#tab-body .sketch-msg').innerText(), (v) => v.startsWith('Drawn 2 sheets of RAMA'), 'Drawn 2 sheets of RAMA');
   await page.setInputFiles('#tab-body [data-f="sketch-pdf"]', { name: 'not.pdf', mimeType: 'application/pdf', buffer: Buffer.from('hello') });
   await page.waitForTimeout(400);
   check('a file that is not a PDF is refused', await page.locator('#tab-body .sketch-pdf').innerText(), (v) => v.includes('cham-scan.pdf'), 'the scan stays');

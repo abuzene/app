@@ -34,7 +34,7 @@ export interface SketchReading {
   assumptions: string[];
 }
 
-const SCHEMA = {
+const SHEET_SCHEMA = {
   type: 'object',
   properties: {
     commands: { type: 'string' },
@@ -49,10 +49,23 @@ const SCHEMA = {
   additionalProperties: false,
 } as const;
 
+/**
+ * One entry a sheet: a scan of several sketches is drawn as several sheets
+ * of one project (his ask, 2026-12-31: "I got the first drawing — what
+ * about the rest?").
+ */
+const SCHEMA = {
+  type: 'object',
+  properties: { sheets: { type: 'array', items: SHEET_SCHEMA } },
+  required: ['sheets'],
+  additionalProperties: false,
+} as const;
+
 export const SKETCH_PROMPT = `You read a fabricator's hand-drawn piping isometric (a photo of a sheet of isometric paper) and write it out for a piping isometric app, in the app's routing command language.
 
 THE SHEET
-- It may come as a photo or as a scanned PDF. A PDF of several pages is one line unless the pages plainly show different lines: read them together (a page may carry on the line, or be a closer view); if they are different lines, draw the first and say so in assumptions.
+- It may come as a photo or as a scanned PDF of one or more pages. Every separate sketch (usually a page of its own, with its own title block or line number) is a sheet of its own: give one entry in sheets for each, in the order of the pages, and leave none out. A page that is only a closer view or a second photo of a sketch already read is not a sheet of its own: read it with that sketch.
+- Sketches that carry on from one another (CONT., continuation or match marks, the last weld number of one going on in the next) are still one sheet each: end the first with END CONT where it goes on, and start the next from that point (with END CONT right after ORIGIN when it starts from another sheet), its welds numbered on as written.
 - The photo may be turned or upside down. Find the sheet's upright from the title block (bottom right when upright, with the PLATINUM logo) and from the writing, and read the directions on the upright sheet.
 - Isometric directions on the upright sheet: North = up and to the right (30 degrees above horizontal), East = down and to the right, Up = straight up. South = down-left, West = up-left, Down = straight down.
 - The sketch is NOT to scale. Lengths come only from the figures written beside the lines, in millimetres. Never measure a line.
@@ -82,9 +95,9 @@ MARK t1 / GOTO t1   remember a point / carry on from it (a tee)
 
 Start the route at the end where weld 1 is, so the app numbers the welds in the sketch's order.
 
-ANSWER
+ANSWER (for each sheet)
 - commands: the whole route, size and schedule first, ORIGIN 0 0 0 third.
-- project: the project name if written (else the weld code, else empty). lineNumber: e.g. 6" CHAM. weldCode: the letters before the weld numbers, else empty.
+- project: the project name if written (else the weld code, else empty); the same on every sheet of one project. lineNumber: e.g. 6" CHAM. weldCode: the letters before the weld numbers, else empty.
 - notes: short notes for the printed sheet, in capitals.
 - assumptions: every point you were not sure of, one short sentence each, in English, so the fabricator can check it.`;
 
@@ -147,12 +160,15 @@ export async function sketchImage(file: Blob): Promise<{ data: string; url: stri
   }
 }
 
-/** Sends the photo or PDF to Claude and returns what it read. */
-export async function readSketch(apiKey: string, source: Pick<SketchSource, 'kind' | 'data'>, hint = ''): Promise<SketchReading> {
+/**
+ * Sends the photo or PDF to Claude and returns what it read, a sheet a
+ * sketch. Streamed, so a scan of many sketches has room to be written out.
+ */
+export async function readSketch(apiKey: string, source: Pick<SketchSource, 'kind' | 'data'>, hint = ''): Promise<SketchReading[]> {
   const client = new Anthropic({ apiKey, dangerouslyAllowBrowser: true });
-  const response = await client.beta.messages.parse({
+  const stream = client.beta.messages.stream({
     model: SKETCH_MODEL,
-    max_tokens: 16000,
+    max_tokens: 64000,
     betas: ['server-side-fallback-2026-07-01'],
     fallbacks: 'default',
     output_config: { effort: 'high', format: betaJSONSchemaOutputFormat(SCHEMA) },
@@ -164,16 +180,29 @@ export async function readSketch(apiKey: string, source: Pick<SketchSource, 'kin
           source.kind === 'pdf'
             ? { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: source.data } }
             : { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: source.data } },
-          { type: 'text', text: `Read this ${source.kind === 'pdf' ? 'scanned sketch (PDF)' : 'sketch'} into the app's commands.${hint.trim() ? `\nThe fabricator adds: ${hint.trim()}` : ''}` },
+          { type: 'text', text: `Read this ${source.kind === 'pdf' ? 'scanned sketch (PDF), every sketch in it,' : 'sketch'} into the app's commands.${hint.trim() ? `\nThe fabricator adds: ${hint.trim()}` : ''}` },
         ],
       },
     ],
   });
+  const response = await stream.finalMessage();
   if (response.stop_reason === 'refusal') throw new Error('Claude declined to read this picture.');
-  if (response.stop_reason !== 'end_turn' || !response.parsed_output) {
+  if (response.stop_reason !== 'end_turn') {
     throw new Error(`The sketch could not be read (${response.stop_reason ?? 'no answer'}). Try again.`);
   }
-  return response.parsed_output as SketchReading;
+  // After a fallback the answer is the text past the last fallback block.
+  const blocks = response.content as { type: string; text?: string }[];
+  const from = blocks.map((b) => b.type).lastIndexOf('fallback') + 1;
+  const text = blocks.slice(from).filter((b) => b.type === 'text').map((b) => b.text ?? '').join('');
+  let parsed: { sheets?: SketchReading[] };
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new Error('The answer came back broken. Try again.');
+  }
+  const sheets = (parsed.sheets ?? []).filter((r) => r.commands?.trim());
+  if (!sheets.length) throw new Error('No line was found in it.');
+  return sheets;
 }
 
 /**

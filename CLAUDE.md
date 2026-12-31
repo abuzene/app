@@ -136,7 +136,11 @@ ships, and the decisions already taken, so they are not re-litigated.
   ≤1568 px JPEG, `sketchImage`) or **a scanned PDF** (his ask, 2026-12-31;
   `[data-f="sketch-pdf"]`, `sketchSource`: sent as it is as a `document`
   block, at most `SKETCH_PDF_MAX` 20 MB, shown by name and page count,
-  several pages read as one line), `[data-f="claude-key"]` his Claude API key
+  **every sketch in it a sheet of its own** (his ask, same day: "I got
+  the first drawing — what about the rest?"; the answer is `{ sheets:
+  SketchReading[] }`, streamed with `max_tokens` 64000, drawn one after
+  another as sheets k…n of the project, renumbered, the first left on
+  screen, the guesses headed "Sheet k:"), `[data-f="claude-key"]` his Claude API key
   (localStorage `iso-draw.claude.key`, this device only, charged to his
   account; a 401 clears it), an optional hint `[data-f="sketch-hint"]`,
   **Draw it** `[data-a="sketch-draw"]` → `drawFromSketch` in main.ts →

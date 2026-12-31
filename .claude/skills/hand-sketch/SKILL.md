@@ -12,8 +12,9 @@ reading rules here and in `SKETCH_PROMPT` there in step.
 ## 1. Read the sketch
 
 - A scanned PDF: render its pages with pymupdf (200 dpi, 900 dpi round a
-  doubtful figure) and read them as photos; several pages are one line
-  unless they plainly show different lines.
+  doubtful figure) and read them as photos. Every separate sketch is a sheet
+  of its own in one project (sheet k of n, CONT. ON/FROM where one goes on
+  into the next); a page that is only a closer view goes with its sketch.
 - Photos come turned (one was upside down). Find the sheet's upright from the
   title block (bottom right, PLATINUM logo) and the writing; read directions
   on the upright sheet.
