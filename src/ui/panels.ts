@@ -509,12 +509,19 @@ function sketchSection(host: Host): string {
   return `
 <div class="section sketch">
   <h3>From a hand sketch</h3>
-  <p class="empty-note">Photograph the sketch on the isometric sheet, then Draw it: Claude reads it into a new sheet (the one on screen is kept in Projects), and writes the route below, to put right and apply again.</p>
+  <p class="empty-note">Photograph the sketch on the isometric sheet, or pick its scan as a PDF, then Draw it: Claude reads it into a new sheet (the one on screen is kept in Projects), and writes the route below, to put right and apply again.</p>
   <div class="btn-row">
-    <label class="btn-line${sk.image ? '' : ' solid'}">${sk.image ? 'Another photo' : 'Photo of the sketch'}<input type="file" accept="image/*" data-f="sketch-file" hidden /></label>
+    <label class="btn-line${sk.image ? '' : ' solid'}">${sk.image?.kind === 'image' ? 'Another photo' : sk.image ? 'Photo' : 'Photo of the sketch'}<input type="file" accept="image/*" data-f="sketch-file" hidden /></label>
+    <label class="btn-line${sk.image ? '' : ' solid'}">${sk.image?.kind === 'pdf' ? 'Another PDF' : 'Scanned PDF'}<input type="file" accept="application/pdf,.pdf" data-f="sketch-pdf" hidden /></label>
     <button class="btn-line${sk.image ? ' solid' : ''}" data-a="sketch-draw"${!sk.image || sk.busy ? ' disabled' : ''}>${sk.busy ? 'Reading the sketch…' : 'Draw it'}</button>
   </div>
-  ${sk.image ? `<img class="sketch-thumb" src="${sk.image}" alt="The sketch" />` : ''}
+  ${
+    sk.image?.kind === 'pdf'
+      ? `<p class="sketch-pdf"><span class="sketch-pdf-icon">PDF</span>${esc(sk.image.name)}${sk.image.pages ? ` · ${sk.image.pages} page${sk.image.pages === 1 ? '' : 's'}` : ''}</p>`
+      : sk.image
+        ? `<img class="sketch-thumb" src="${sk.image.url}" alt="The sketch" />`
+        : ''
+  }
   ${sk.image ? `<input type="text" data-f="sketch-hint" placeholder="Anything to tell it (e.g. the ends are WN flanges)" />` : ''}
   ${
     sk.hasKey
@@ -1637,10 +1644,11 @@ function wire(body: HTMLElement, host: Host): void {
   }
 
   // A hand sketch read into a drawing.
-  body.querySelector<HTMLInputElement>('[data-f="sketch-file"]')?.addEventListener('change', (e) => {
-    const file = (e.target as HTMLInputElement).files?.[0];
-    if (file) host.setSketchImage(file);
-  });
+  for (const f of ['sketch-file', 'sketch-pdf'])
+    body.querySelector<HTMLInputElement>(`[data-f="${f}"]`)?.addEventListener('change', (e) => {
+      const file = (e.target as HTMLInputElement).files?.[0];
+      if (file) host.setSketchImage(file);
+    });
   body.querySelector<HTMLInputElement>('[data-f="claude-key"]')?.addEventListener('change', (e) => {
     host.setClaudeKey((e.target as HTMLInputElement).value);
   });

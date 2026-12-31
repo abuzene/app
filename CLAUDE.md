@@ -133,7 +133,10 @@ ships, and the decisions already taken, so they are not re-litigated.
   app"; first done by hand on his CHAM sheet, the skill
   `.claude/skills/hand-sketch`): Command tab, section at the top
   (`sketchSection` in panels.ts): `[data-f="sketch-file"]` photo (made
-  ≤1568 px JPEG, `sketchImage`), `[data-f="claude-key"]` his Claude API key
+  ≤1568 px JPEG, `sketchImage`) or **a scanned PDF** (his ask, 2026-12-31;
+  `[data-f="sketch-pdf"]`, `sketchSource`: sent as it is as a `document`
+  block, at most `SKETCH_PDF_MAX` 20 MB, shown by name and page count,
+  several pages read as one line), `[data-f="claude-key"]` his Claude API key
   (localStorage `iso-draw.claude.key`, this device only, charged to his
   account; a 401 clears it), an optional hint `[data-f="sketch-hint"]`,
   **Draw it** `[data-a="sketch-draw"]` → `drawFromSketch` in main.ts →

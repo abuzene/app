@@ -45,8 +45,8 @@ export interface Host {
   select(selection: Selection): void;
   setTab(tab: TabId): void;
   applyCommands(text: string): void;
-  /** A hand sketch to read into a drawing: the photo picked, the key, how it went. */
-  sketchState(): { image: string | null; busy: boolean; hasKey: boolean; assumptions: string[]; message: string };
+  /** A hand sketch to read into a drawing: the photo or scanned PDF picked, the key, how it went. */
+  sketchState(): { image: { kind: 'image' | 'pdf'; url: string; name: string; pages: number } | null; busy: boolean; hasKey: boolean; assumptions: string[]; message: string };
   setSketchImage(file: File): void;
   setClaudeKey(key: string): void;
   drawFromSketch(hint: string): void;

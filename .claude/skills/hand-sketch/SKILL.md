@@ -1,6 +1,6 @@
 ---
 name: hand-sketch
-description: Turn a photo of Abu's hand-drawn piping isometric (pen on isometric paper) into a drawing in the Isometric Piping app, delivered as a .iso.json he opens with Open. Use when he sends sketch photos and asks for a drawing made in the app ("תכין שרטוט בתוכנה מהתמונות").
+description: Turn a photo or scanned PDF of Abu's hand-drawn piping isometric (pen on isometric paper) into a drawing in the Isometric Piping app, delivered as a .iso.json he opens with Open. Use when he sends sketch photos and asks for a drawing made in the app ("תכין שרטוט בתוכנה מהתמונות").
 ---
 
 # Hand sketch → drawing in the app
@@ -11,6 +11,9 @@ reading rules here and in `SKETCH_PROMPT` there in step.
 
 ## 1. Read the sketch
 
+- A scanned PDF: render its pages with pymupdf (200 dpi, 900 dpi round a
+  doubtful figure) and read them as photos; several pages are one line
+  unless they plainly show different lines.
 - Photos come turned (one was upside down). Find the sheet's upright from the
   title block (bottom right, PLATINUM logo) and the writing; read directions
   on the upright sheet.

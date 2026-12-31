@@ -6448,6 +6448,24 @@ await page.waitForTimeout(200);
   await page.waitForTimeout(200);
   check('the route read is left to correct', (await page.inputValue('#command-text')).startsWith('6"\nSTD\nORIGIN'), (v) => v === true, 'the commands');
   check('what was guessed is listed', await page.locator('#tab-body .sketch-guesses li').count(), (v) => v === 2, '2');
+  // A scanned PDF (his ask, 2026-12-31): sent as it is, as a document.
+  const pdf = Buffer.from('%PDF-1.4\n1 0 obj<</Type /Catalog /Pages 2 0 R>>endobj\n2 0 obj<</Type /Pages /Kids [3 0 R] /Count 1>>endobj\n3 0 obj<</Type /Page /Parent 2 0 R /MediaBox [0 0 595 842]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n');
+  await page.setInputFiles('#tab-body [data-f="sketch-pdf"]', { name: 'cham-scan.pdf', mimeType: 'application/pdf', buffer: pdf });
+  await page.waitForSelector('#tab-body .sketch-pdf', { timeout: 4000 });
+  check('a scanned PDF is shown by its name and pages', await page.locator('#tab-body .sketch-pdf').innerText(), (v) => /cham-scan\.pdf · 1 page$/.test(v.replace(/\s+/g, ' ').trim()), 'cham-scan.pdf · 1 page');
+  sent = null;
+  await page.fill('#tab-body [data-f="sketch-hint"]', 'the ends are WN flanges');
+  await page.click('#tab-body [data-a="sketch-draw"]');
+  await page.waitForSelector('.dialog [data-confirm]', { timeout: 4000 });
+  await page.click('.dialog [data-confirm]');
+  await page.waitForFunction(() => document.querySelector('#tab-body [data-a="sketch-draw"]')?.textContent === 'Draw it', null, { timeout: 15000 });
+  const sentDoc = sent?.body.messages?.[0]?.content ?? [];
+  check('the PDF goes to Claude as a PDF document', `${sentDoc[0]?.type} ${sentDoc[0]?.source?.media_type} ${sentDoc[0]?.source?.data?.slice(0, 8)}`, (v) => v === 'document application/pdf JVBERi0x', 'document application/pdf %PDF');
+  check('the hint goes with the PDF', sentDoc[1]?.text ?? '', (v) => /scanned sketch \(PDF\)[\s\S]*the ends are WN flanges/.test(v), 'scanned sketch (PDF) … hint');
+  check('the scanned PDF is drawn too', (await drawingNow()).nodes.filter((n) => n.terminal?.kind === 'FLG_WN').length, (v) => v === 2, '2');
+  await page.setInputFiles('#tab-body [data-f="sketch-pdf"]', { name: 'not.pdf', mimeType: 'application/pdf', buffer: Buffer.from('hello') });
+  await page.waitForTimeout(400);
+  check('a file that is not a PDF is refused', await page.locator('#tab-body .sketch-pdf').innerText(), (v) => v.includes('cham-scan.pdf'), 'the scan stays');
   await page.unroute('https://api.anthropic.com/**');
   await page.evaluate(() => localStorage.removeItem('iso-draw.claude.key'));
 }

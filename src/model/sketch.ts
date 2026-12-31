@@ -52,6 +52,7 @@ const SCHEMA = {
 export const SKETCH_PROMPT = `You read a fabricator's hand-drawn piping isometric (a photo of a sheet of isometric paper) and write it out for a piping isometric app, in the app's routing command language.
 
 THE SHEET
+- It may come as a photo or as a scanned PDF. A PDF of several pages is one line unless the pages plainly show different lines: read them together (a page may carry on the line, or be a closer view); if they are different lines, draw the first and say so in assumptions.
 - The photo may be turned or upside down. Find the sheet's upright from the title block (bottom right when upright, with the PLATINUM logo) and from the writing, and read the directions on the upright sheet.
 - Isometric directions on the upright sheet: North = up and to the right (30 degrees above horizontal), East = down and to the right, Up = straight up. South = down-left, West = up-left, Down = straight down.
 - The sketch is NOT to scale. Lengths come only from the figures written beside the lines, in millimetres. Never measure a line.
@@ -87,6 +88,42 @@ ANSWER
 - notes: short notes for the printed sheet, in capitals.
 - assumptions: every point you were not sure of, one short sentence each, in English, so the fabricator can check it.`;
 
+/**
+ * What is sent to be read: a photo (made a JPEG) or a scanned PDF as it is
+ * (his ask, 2026-12-31: "add the option to upload a scanned PDF file").
+ * `url` is the photo's thumbnail; a PDF has none, only its name and pages.
+ */
+export interface SketchSource {
+  kind: 'image' | 'pdf';
+  data: string;
+  url: string;
+  name: string;
+  pages: number;
+}
+
+/** The most a PDF may be: the request is capped at 32 MB, base64 adds a third. */
+export const SKETCH_PDF_MAX = 20 * 1024 * 1024;
+
+/** A photo, or a scanned PDF, ready to send. */
+export async function sketchSource(file: File): Promise<SketchSource> {
+  const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
+  if (!isPdf) {
+    const img = await sketchImage(file);
+    return { kind: 'image', ...img, name: file.name, pages: 1 };
+  }
+  if (file.size > SKETCH_PDF_MAX) throw new Error('too big');
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (String.fromCharCode(...bytes.subarray(0, 5)) !== '%PDF-') throw new Error('not a PDF');
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return { kind: 'pdf', data: btoa(bin), url: '', name: file.name, pages: pdfPages(bin) };
+}
+
+/** Pages in a PDF, counted from its page objects (0 when they are packed away). */
+function pdfPages(bin: string): number {
+  return (bin.match(/\/Type\s*\/Page(?![s\w])/g) ?? []).length;
+}
+
 /** A photo made small enough to send: at most 1568 px on its long side, as JPEG. */
 export async function sketchImage(file: Blob): Promise<{ data: string; url: string }> {
   const url = URL.createObjectURL(file);
@@ -110,8 +147,8 @@ export async function sketchImage(file: Blob): Promise<{ data: string; url: stri
   }
 }
 
-/** Sends the photo to Claude and returns what it read. */
-export async function readSketch(apiKey: string, jpegBase64: string, hint = ''): Promise<SketchReading> {
+/** Sends the photo or PDF to Claude and returns what it read. */
+export async function readSketch(apiKey: string, source: Pick<SketchSource, 'kind' | 'data'>, hint = ''): Promise<SketchReading> {
   const client = new Anthropic({ apiKey, dangerouslyAllowBrowser: true });
   const response = await client.beta.messages.parse({
     model: SKETCH_MODEL,
@@ -124,8 +161,10 @@ export async function readSketch(apiKey: string, jpegBase64: string, hint = ''):
       {
         role: 'user',
         content: [
-          { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: jpegBase64 } },
-          { type: 'text', text: `Read this sketch into the app's commands.${hint.trim() ? `\nThe fabricator adds: ${hint.trim()}` : ''}` },
+          source.kind === 'pdf'
+            ? { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: source.data } }
+            : { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: source.data } },
+          { type: 'text', text: `Read this ${source.kind === 'pdf' ? 'scanned sketch (PDF)' : 'sketch'} into the app's commands.${hint.trim() ? `\nThe fabricator adds: ${hint.trim()}` : ''}` },
         ],
       },
     ],

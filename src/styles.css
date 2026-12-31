@@ -602,6 +602,8 @@ table.support-material tr.total td { font-weight: 700; }
 .sketch label.btn-line { cursor: pointer; }
 .sketch-thumb { display: block; max-width: 100%; max-height: 220px; margin: 8px 0; border: 1px solid var(--line, #d0d4da); border-radius: 6px; object-fit: contain; background: #fff; }
 .sketch input[data-f="sketch-hint"] { width: 100%; box-sizing: border-box; margin-bottom: 6px; padding: 8px 10px; border: 1px solid var(--line, #d0d4da); border-radius: 6px; font: inherit; font-size: 14px; }
+.sketch-pdf { display: flex; align-items: center; gap: 8px; margin: 8px 0; padding: 8px 10px; border: 1px solid var(--line, #d0d4da); border-radius: 6px; font-size: 13px; word-break: break-all; }
+.sketch-pdf-icon { flex: none; padding: 2px 5px; border-radius: 3px; background: #c62828; color: #fff; font-size: 10px; font-weight: 700; letter-spacing: 0.5px; }
 .sketch-msg { font-size: 13px; margin: 6px 0; }
 .sketch-guesses { margin: 4px 0 0 18px; padding: 0; font-size: 12.5px; }
 .sketch-guesses li { margin-bottom: 3px; }

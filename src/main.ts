@@ -6,7 +6,7 @@ import { reducerPreview } from './ui/reducer-preview';
 import { tidyLayout, type LayoutSpecs } from './render/tidy';
 import { COMPONENT_LABEL, carryPieceShift, shiftBefore, isValve, analyse, chainStops, dimensionStops, drawnLength, drawnStations, runDrawnFloor, trueAtShare, type DrawnStations, isMark, isReducer, itemAtEnd, itemHalf, runGroupIds, emptyDrawing, oletLegs, oletMarks, pipeStretchAt, type PipeStretchPart, uid } from './model/drawing';
 import { copyArea, loadClip, pasteClip, saveClip, type PasteResult } from './model/clipboard';
-import { CLAUDE_KEY, applySketch, readSketch, sketchImage } from './model/sketch';
+import { CLAUDE_KEY, applySketch, readSketch, sketchSource, type SketchSource } from './model/sketch';
 import { isRemoved, loadLibrary, makeRoomAfter, markRemoved, mendFromPutBack, takeFromBin, retargetFrom, projectsOf, removeDrawing, renumberProject, renumberSheets, sheetNumber, upsertDrawing, worthKeeping } from './model/library';
 import { allowFolder, chooseFolder, folderStatus, forgetFolder, restoreFolder, syncFolder } from './model/folder';
 import { beginDriveSignIn, driveSignOut, driveStatus, finishDriveSignIn, setDriveClientId, syncDrive } from './model/drive';
@@ -94,7 +94,7 @@ let lastRemoved: { id: string; until: number } | null = null;
 /** The box being drawn is for Copy area, not Move area. */
 let areaForCopy = false;
 /** The hand sketch picked in the Command tab, and how reading it went. */
-const sketch: { image: { data: string; url: string } | null; busy: boolean; assumptions: string[]; message: string } = {
+const sketch: { image: SketchSource | null; busy: boolean; assumptions: string[]; message: string } = {
   image: null,
   busy: false,
   assumptions: [],
@@ -263,7 +263,7 @@ const host: Host = {
   },
   sketchState() {
     return {
-      image: sketch.image?.url ?? null,
+      image: sketch.image ? { kind: sketch.image.kind, url: sketch.image.url, name: sketch.image.name, pages: sketch.image.pages } : null,
       busy: sketch.busy,
       hasKey: !!localStorage.getItem(CLAUDE_KEY),
       assumptions: sketch.assumptions,
@@ -271,14 +271,22 @@ const host: Host = {
     };
   },
   setSketchImage(file) {
-    void sketchImage(file)
+    void sketchSource(file)
       .then((img) => {
         sketch.image = img;
         sketch.message = '';
         sketch.assumptions = [];
         render();
       })
-      .catch(() => host.notify('That picture could not be opened. Take the photo again as a JPEG.'));
+      .catch((err: Error) =>
+        host.notify(
+          err.message === 'too big'
+            ? 'That PDF is over 20 MB. Scan it again at a lower resolution, or only the pages of the sketch.'
+            : err.message === 'not a PDF'
+              ? 'That file is not a PDF that can be read. Scan it again, or take a photo of the sketch.'
+              : 'That picture could not be opened. Take the photo again as a JPEG.',
+        ),
+      );
   },
   setClaudeKey(key) {
     const clean = key.trim();
@@ -2685,7 +2693,7 @@ async function drawFromSketch(hint: string): Promise<void> {
   sketch.assumptions = [];
   render();
   try {
-    const reading = await readSketch(key, sketch.image.data, hint);
+    const reading = await readSketch(key, sketch.image, hint);
     startFreshSheet();
     const { errors, dn, schedule } = applySketch(state.drawing, reading, state.currentDn, state.currentSchedule);
     state.currentDn = dn;
